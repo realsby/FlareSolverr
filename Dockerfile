@@ -42,7 +42,10 @@ RUN dpkg -i /libgl1-mesa-dri.deb \
     && rm -f /usr/lib/x86_64-linux-gnu/mfx/* \
     # Create flaresolverr user
     && useradd --home-dir /app --shell /bin/sh flaresolverr \
-    && mv /usr/bin/chromedriver chromedriver \
+    # homelab fork: on trixie /usr/bin/chromedriver is a link into /usr/lib/chromium, so a `mv`
+    # would move only the link and leave the binary root-owned, which undetected-chromedriver must
+    # patch in place (PermissionError at start). Copy the binary itself.
+    && cp -L /usr/bin/chromedriver chromedriver && rm /usr/bin/chromedriver \
     && chown -R flaresolverr:flaresolverr . \
     # Create config dir
     && mkdir /config \
