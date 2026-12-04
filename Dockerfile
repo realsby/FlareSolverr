@@ -1,4 +1,7 @@
-FROM python:3.11-slim-bookworm AS builder
+# homelab fork: Debian trixie instead of bookworm. Bookworm left regular security support in
+# June 2026, so its chromium no longer follows Chrome releases; trixie-security does. The image is
+# rebuilt weekly by .github/workflows/homelab-image.yml, so each build takes the current chromium.
+FROM python:3.11-slim-trixie AS builder
 
 # Build dummy packages to skip installing them and their dependencies
 RUN apt-get update \
@@ -12,7 +15,7 @@ RUN apt-get update \
     && equivs-build adwaita-icon-theme \
     && mv adwaita-icon-theme_*.deb /adwaita-icon-theme.deb
 
-FROM python:3.11-slim-bookworm
+FROM python:3.11-slim-trixie
 
 # Copy dummy packages
 COPY --from=builder /*.deb /
@@ -29,8 +32,10 @@ RUN dpkg -i /libgl1-mesa-dri.deb \
     && dpkg -i /adwaita-icon-theme.deb \
     # Install dependencies
     && apt-get update \
+    # homelab fork: take the base image's pending security updates too, and leave vim out
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends chromium chromium-common chromium-driver xvfb dumb-init \
-        procps curl vim xauth \
+        procps curl xauth \
     # Remove temporary files and hardware decoding libraries
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /usr/lib/x86_64-linux-gnu/libmfxhw* \

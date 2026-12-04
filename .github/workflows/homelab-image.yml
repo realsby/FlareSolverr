@@ -1,0 +1,77 @@
+name: homelab-image
+
+# Builds this fork's image for the homelab (back-end-lab/gitops-homelab-dococd, stacks/media) and
+# pushes it to ghcr.io/realsby/flaresolverr. Why a fork: upstream's last release (v3.5.2,
+# 2026-09-12) ships a Chromium with known-exploited CVEs and an unreleased fix on master; see the
+# Dockerfile's header. Weekly, so every build takes Debian trixie-security's current chromium.
+#
+# Tags: <package.json version>-<UTC date+time>, e.g. 3.5.2-202612041030 (Renovate in the homelab
+# reads them with a regex versioning: the last group is a build number), plus the moving `homelab`.
+
+on:
+  push:
+    branches: [homelab]
+  schedule:
+    # Mondays 03:17 UTC. Scheduled runs use the default branch, which is `homelab` in this fork.
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: homelab-image
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      IMAGE: ghcr.io/realsby/flaresolverr
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag
+        id: tag
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          echo "tag=${version}-$(date -u +%Y%m%d%H%M)" >>"${GITHUB_OUTPUT}"
+
+      - name: Build (linux/amd64)
+        run: |
+          docker build --pull --platform linux/amd64 \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${{ steps.tag.outputs.tag }}" \
+            -t "${IMAGE}:${{ steps.tag.outputs.tag }}" -t "${IMAGE}:homelab" .
+
+      - name: Smoke test (a real page through Chromium)
+        run: |
+          docker run -d --name fs -p 8191:8191 "${IMAGE}:${{ steps.tag.outputs.tag }}"
+          for i in $(seq 1 60); do curl -fsS http://localhost:8191/health >/dev/null 2>&1 && break; sleep 2; done
+          curl -fsS http://localhost:8191/health
+          resp=$(curl -fsS -X POST http://localhost:8191/v1 -H 'Content-Type: application/json' \
+            -d '{"cmd":"request.get","url":"https://example.com/","maxTimeout":60000}')
+          echo "${resp}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["status"], d.get("message"), d["solution"]["status"], d["solution"]["userAgent"]); assert d["status"]=="ok" and d["solution"]["status"]==200 and "Example Domain" in d["solution"]["response"]'
+          chromium=$(docker exec fs chromium --version)
+          echo "${chromium}"
+          echo "Image \`${IMAGE}:${{ steps.tag.outputs.tag }}\`, ${chromium}" >>"${GITHUB_STEP_SUMMARY}"
+          docker rm -f fs
+
+      - name: Push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker push "${IMAGE}:${{ steps.tag.outputs.tag }}"
+          docker push "${IMAGE}:homelab"
+          digest=$(docker inspect -f '{{index .RepoDigests 0}}' "${IMAGE}:${{ steps.tag.outputs.tag }}")
+          echo "Pushed \`${digest}\`" >>"${GITHUB_STEP_SUMMARY}"
