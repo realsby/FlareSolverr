@@ -1,6 +1,6 @@
 name: homelab-image
 
-# Builds this fork's image for the homelab (back-end-lab/gitops-homelab-dococd, stacks/media) and
+# Builds this fork's image for the homelab (back-end-lab/home-nas-gitops, stacks/media) and
 # pushes it to ghcr.io/realsby/flaresolverr. Why a fork: upstream's last release (v3.5.2,
 # 2026-09-12) ships a Chromium with known-exploited CVEs and an unreleased fix on master; see the
 # Dockerfile's header. Weekly, so every build takes Debian trixie-security's current chromium.
